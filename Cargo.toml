@@ -1,12 +1,12 @@
 [package]
 name = "moonclient"
-version = "0.1.1"
+version = "0.1.3"
 authors = ["DinaMoon"]
 edition = "2024"
 description = "Resilient, enterprise-grade HTTP client engine with autonomous Token Bucket rate limiting, lifecycle hooks, and Project Fluent i18n."
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/DinaMoon/moonclient"
-homepage = "https://github.com/DinaMoon/moonclient"
+# homepage = "https://github.com/DinaMoon/moonclient"
 documentation = "https://docs.rs/moonclient"
 readme = "README.md"
 keywords = ["http-client", "rate-limiting", "middleware", "reqwest", "resilience"]
@@ -60,11 +60,8 @@ nonzero_ext = "0.3"
 # Asynchronous Trait Support
 async-trait = "0.1"
 
-# Internationalization & Localization (Mozilla Project Fluent)
-fluent = "0.17"
-intl-memoizer = "0.5"
-unic-langid = "0.9"
-sys-locale = "0.3"
+# Internationalization & Localization (powered by mooni18n / Project Fluent)
+mooni18n = { version = "0.1", path = "../mooni18n" }
 
 # Optional Distributed Rate Limiting via Redis
 redis = { version = "1.6", features = ["tokio-comp", "connection-manager"], optional = true }
