@@ -524,11 +524,11 @@ impl<H: ClientHook> MoonClient<H> {
         request = self.apply_user_agent(request);
         request = self.apply_timeout(request);
 
-        // Extract endpoint URL string for preliminary dispatch diagnostics
+        // Extract endpoint URL string (with sensitive query params redacted) for preliminary dispatch diagnostics
         let request_url = request
             .try_clone()
             .and_then(|r| r.build().ok())
-            .map(|r| r.url().to_string())
+            .map(|r| redact_url_secrets(r.url()))
             .unwrap_or_else(|| "<unknown>".to_string());
 
         // Await rate limiter quota authorization
@@ -546,7 +546,7 @@ impl<H: ClientHook> MoonClient<H> {
         // Log successful response receipt diagnostics
         log::debug!(
             "{}",
-            crate::tr!("network-response-received", "url" => response.url().to_string())
+            crate::tr!("network-response-received", "url" => redact_url_secrets(response.url()))
         );
 
         let status = response.status();
@@ -618,7 +618,7 @@ impl<H: ClientHook> MoonClient<H> {
         let response = request.send().await?;
         log::debug!(
             "{}",
-            crate::tr!("network-download-started", "url" => response.url().to_string())
+            crate::tr!("network-download-started", "url" => redact_url_secrets(response.url()))
         );
 
         if response.status().is_client_error() || response.status().is_server_error() {
@@ -999,4 +999,87 @@ pub(crate) fn create_limiter(count: u32, duration: Duration) -> Arc<ClientRateLi
             .allow_burst(count_nz)
     };
     Arc::new(RateLimiter::direct(quota))
+}
+
+/// Returns a copy of `url` formatted for diagnostic logs with sensitive query parameter values masked.
+///
+/// Replaces values of common credential query parameters (case-insensitively: `api_key`, `apikey`,
+/// `key`, `token`, `access_token`, `refresh_token`, `auth`, `secret`, `password`, `client_secret`,
+/// `signature`, `sig`) with `[REDACTED]` while keeping non-sensitive parameters readable.
+///
+/// # Arguments
+///
+/// * `url` ([`&url::Url`](url::Url)) — Target URL to sanitize before logging.
+///
+/// # Returns
+///
+/// A sanitized [`String`] safe for diagnostic logs.
+pub(crate) fn redact_url_secrets(url: &url::Url) -> String {
+    const SENSITIVE_KEYS: &[&str] = &[
+        "api_key",
+        "apikey",
+        "key",
+        "token",
+        "access_token",
+        "refresh_token",
+        "auth",
+        "secret",
+        "password",
+        "client_secret",
+        "signature",
+        "sig",
+    ];
+
+    if url.query().is_none() {
+        return url.to_string();
+    }
+
+    let mut sanitized = url.clone();
+    {
+        let pairs: Vec<(String, String)> = url
+            .query_pairs()
+            .map(|(k, v)| {
+                let is_sensitive = SENSITIVE_KEYS
+                    .iter()
+                    .any(|name| k.eq_ignore_ascii_case(name));
+                if is_sensitive {
+                    (k.into_owned(), "[REDACTED]".to_string())
+                } else {
+                    (k.into_owned(), v.into_owned())
+                }
+            })
+            .collect();
+
+        let mut query = sanitized.query_pairs_mut();
+        query.clear();
+        for (k, v) in pairs {
+            query.append_pair(&k, &v);
+        }
+    }
+
+    sanitized.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::redact_url_secrets;
+
+    #[test]
+    fn unit_redact_url_secrets_masks_credentials() {
+        let raw = url::Url::parse(
+            "https://gelbooru.com/index.php?page=dapi&s=post&api_key=super_secret_123&user_id=42&Token=abc&json=1",
+        )
+        .unwrap();
+        let redacted = redact_url_secrets(&raw);
+
+        assert!(!redacted.contains("super_secret_123"));
+        assert!(!redacted.contains("Token=abc"));
+        assert!(redacted.contains("api_key=%5BREDACTED%5D"));
+        assert!(redacted.contains("Token=%5BREDACTED%5D"));
+        assert!(redacted.contains("user_id=42"));
+        assert!(redacted.contains("json=1"));
+
+        let clean = url::Url::parse("https://gelbooru.com/index.php").unwrap();
+        assert_eq!(redact_url_secrets(&clean), clean.to_string());
+    }
 }
